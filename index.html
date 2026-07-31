@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PULSE AIM · FPS 练枪模拟器</title>
+<meta name="description" content="浏览器端 3D 练枪模拟器:守望先锋口径灵敏度、网格连射 / 甩枪 / 跟枪 / 微操四模式训练。">
+<!-- 字体:展示/数字用 Teko(窄体斜感),中文正文用 Noto Sans SC -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Teko:wght@300;400;500;600;700&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<!-- CDN 加载失败兜底提示(需联网) -->
+<script>
+window.addEventListener('error', function (e) {
+  var msg = (e && e.message) || '';
+  if (/script|fetch|load|three/i.test(msg)) {
+    var err = document.getElementById('load-error');
+    var ld = document.getElementById('loading');
+    if (err) err.classList.remove('hidden');
+    if (ld) ld.classList.add('hidden');
+  }
+});
+/* 更可靠的检测:页面加载完成后若 THREE 未就绪则提示 */
+window.addEventListener('load', function () {
+  if (typeof THREE === 'undefined') {
+    var err = document.getElementById('load-error');
+    var ld = document.getElementById('loading');
+    if (err) err.classList.remove('hidden');
+    if (ld) ld.classList.add('hidden');
+  }
+});
+</script>
+</head>
+<body>
+
+<!-- ============ 加载 / 错误 ============ -->
+<div id="loading">
+  <div class="spin"></div>
+  <p>PULSE AIM 正在初始化场景…</p>
+</div>
+<div id="load-error" class="hidden">
+  <div class="card">
+    <h2>资源加载失败</h2>
+    <p>Three.js 需要从 jsDelivr CDN 加载,请确认网络可用后刷新页面。<br>
+       也可通过本地静态服务器运行(<code>python -m http.server</code>)。</p>
+  </div>
+</div>
+
+<div id="ui">
+  <!-- ============ 训练 HUD ============ -->
+  <div id="hud" class="hidden">
+    <div class="hud-top">
+      <div class="hud-left">
+        <div class="hud-score"><span class="n" id="hud-score">0</span><span class="c">SCORE</span></div>
+        <div class="hud-combo hidden" id="hud-combo"></div>
+      </div>
+      <div class="hud-center">
+        <div class="hud-time" id="hud-time">60</div>
+        <div class="hud-bar"><div id="hud-bar-fill"></div></div>
+      </div>
+      <div class="hud-right">
+        <div class="hud-mode" id="hud-mode">GRIDSHOT</div>
+        <div class="hud-tip">ESC 暂停</div>
+      </div>
+    </div>
+    <div class="hud-bottom">
+      <div class="hud-stat"><span>命中率</span><b id="hud-acc">--</b></div>
+      <div class="hud-stat"><span>平均误差</span><b id="hud-err">--</b></div>
+      <div class="hud-stat"><span>平均击杀</span><b id="hud-kill">--</b></div>
+      <div class="hud-stat"><span>在靶率</span><b id="hud-ontarget">--</b></div>
+    </div>
+  </div>
+
+  <!-- ============ 主菜单 ============ -->
+  <div id="menu" class="screen">
+    <div class="menu-scene-bg"></div>
+    <header class="logo fade-up">
+      <h1>PULSE<em>AIM</em></h1>
+      <p class="tagline">FPS 练枪模拟器 · 单项任务训练 · OW 口径</p>
+    </header>
+    <div class="menu-inner fade-up">
+      <section class="modes">
+        <div class="sec-title"><span class="tick"></span>训练模式</div>
+        <div class="mode-grid" id="mode-grid"></div>
+      </section>
+      <aside class="panel-settings card">
+        <div class="sec-title"><span class="tick"></span>设置</div>
+
+        <div class="set-group">
+          <div class="sg-title"><span class="t">灵敏度</span><span class="hint">OW 口径 · yaw 0.0066</span></div>
+          <div class="sg-row"><label>DPI</label><input class="inp" id="in-dpi" type="number" value="800" min="100" step="50"></div>
+          <div class="sg-row"><label>OW 灵敏度</label><input class="inp" id="in-sens" type="number" value="5.0" min="0.1" step="0.1"></div>
+          <div class="sg-row"><label>cm/360</label><input class="inp" id="in-cm360" type="number" value="34.6" min="1" step="0.1"></div>
+          <div class="sg-note">cm/360 = 914.4 ÷ (灵敏度 × DPI) · 可反向输入自动换算</div>
+        </div>
+
+        <div class="set-group">
+          <div class="sg-title"><span class="t">视野 FOV</span><span class="hint">水平口径</span></div>
+          <div class="sg-range-row">
+            <input type="range" id="in-fov" min="90" max="120" value="103" step="1">
+            <span class="sg-value" id="fov-val">103°</span>
+          </div>
+          <div class="sg-note">默认 103°(守望先锋水平 FOV),垂直 FOV 按宽高比换算</div>
+        </div>
+
+        <div class="set-group">
+          <div class="sg-title"><span class="t">准星</span></div>
+          <div class="color-row">
+            <input type="color" id="in-ch-color" value="#59C3FF">
+            <span class="cc">颜色</span>
+          </div>
+          <div class="sg-range-row">
+            <input type="range" id="in-ch-len" min="4" max="30" value="14">
+            <span class="sg-value" id="ch-len-val">14</span>
+          </div>
+          <div class="sg-range-row">
+            <input type="range" id="in-ch-thick" min="1" max="6" value="2">
+            <span class="sg-value" id="ch-thick-val">2</span>
+          </div>
+          <div class="chk-row">
+            <label class="chk"><input type="checkbox" id="in-ch-dot" checked> 中心点</label>
+            <span class="sg-note">间隙 4px 固定</span>
+          </div>
+        </div>
+
+        <div class="set-group">
+          <div class="sg-title"><span class="t">音量</span><span class="sg-value" id="vol-val">60</span></div>
+          <div class="sg-range-row"><input type="range" id="in-vol" min="0" max="100" value="60"></div>
+        </div>
+      </aside>
+    </div>
+    <footer class="menu-foot fade-up">
+      <button id="btn-start" class="btn-hex primary">开始训练</button>
+      <span class="tip">点击画面进入 <b>Pointer Lock</b> · <b>ESC</b> 暂停</span>
+    </footer>
+  </div>
+
+  <!-- ============ 倒计时 ============ -->
+  <div id="countdown" class="screen hidden">
+    <div id="cd-num">3</div>
+  </div>
+
+  <!-- ============ 暂停 ============ -->
+  <div id="pause" class="screen hidden">
+    <div class="overlay">
+      <div class="card pause-card">
+        <h2>已暂停</h2>
+        <p class="pinfo" id="pause-info">当前得分 <b>0</b> · 剩余 <b>60s</b></p>
+        <div class="pbtn-row">
+          <button id="btn-resume" class="btn-hex primary">继 续</button>
+          <button id="btn-restart" class="btn-hex secondary">重新开始</button>
+          <button id="btn-quit" class="link-btn">返回主菜单</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 结算 ============ -->
+  <div id="results" class="screen hidden">
+    <div class="overlay">
+      <div class="card result-card">
+        <div class="grade-row">
+          <div class="grade-letter" id="res-grade">S</div>
+          <div class="result-side">
+            <div class="rs-name" id="res-mode">GRIDSHOT</div>
+            <div class="rs-score" id="res-score">0</div>
+            <div class="rs-new hidden" id="res-new">◆ 新纪录!</div>
+            <div class="rs-sub">最终得分</div>
+          </div>
+        </div>
+        <div class="data-grid" id="res-data"></div>
+        <div class="best-line" id="res-best"></div>
+        <div class="rbtn-row">
+          <button id="btn-retry" class="btn-hex primary">再来一局</button>
+          <button id="btn-modes" class="btn-hex secondary">选择模式</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 准星 ============ -->
+  <div id="crosshair" class="hidden">
+    <div class="ch up"></div>
+    <div class="ch down"></div>
+    <div class="ch left"></div>
+    <div class="ch right"></div>
+    <div class="ch dot"></div>
+  </div>
+</div>
+
+<!--
+  Three.js 采用 UMD 构建 + 顺序加载的普通 script:
+  因 ES modules 在 file://(双击打开)下会被浏览器 CORS 拦截,
+  而普通 script 标签不受此限制,可保证"双击即可运行"。
+-->
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="js/core.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/fx.js"></script>
+<script src="js/targets.js"></script>
+<script src="js/scene.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/input.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

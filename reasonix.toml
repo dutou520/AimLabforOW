@@ -1,0 +1,2 @@
+[permissions]
+allow = ["Bash=Get-ChildItem js\\*.js | ForEach-Object { $r = node --check $_.FullName 2>&1; if ($LASTEXITCODE -ne 0) { \"FAIL: $($_.Name)`n$r\" } else { \"OK: $($_.Name)\" } }\n\"`n=== targets.js 函数清单 ===\"\nSelect-String -Path js\\targets.js -Pattern \"^function |^const |^let \" | ForEach-Object { \"$($_.LineNumber): $($_.Line.Trim())\" }"]
